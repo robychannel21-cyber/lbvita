@@ -72,20 +72,24 @@ static void alloc_bufs(void) {
   }
 }
 
-/* Tekan SELECT saat balapan: cari teks "Pos. " dan "/23" di memori game */
+/* Tekan SELECT saat balapan: cari teks "23/23" dan "Pos. <angka>" di memori game */
 static int hits;
 
 static void scan(const unsigned char *p, unsigned size) {
   for (unsigned i = 0; i + 64 < size && hits < 40; i++) {
     int step = 0;
-    for (int st = 1; st <= 2 && !step; st++) { /* 1 = ASCII, 2 = UTF-16 */
-      if (p[i] == 'P' && p[i+st] == 'o' && p[i+2*st] == 's' && p[i+3*st] == '.') step = st;
-      if (p[i] == '/' && p[i+st] == '2' && p[i+2*st] == '3') step = st;
+    for (int st = 1; st <= 4 && !step; st *= 2) { /* ASCII, UTF-16, UTF-32 */
+      if (i + 5 * st >= size) break;
+      unsigned char c0 = p[i], c1 = p[i+st], c2 = p[i+2*st], c3 = p[i+3*st], c4 = p[i+4*st];
+      if (c0 == '2' && c1 == '3' && c2 == '/' && c3 == '2' && c4 == '3') step = st;
+      if (c0 == 'P' && c1 == 'o' && c2 == 's' && c3 == '.' && c4 == ' ' &&
+          i + 6 * st < size && p[i+5*st] >= '0' && p[i+5*st] <= '9') step = st;
     }
     if (!step) continue;
     char text[25];
     for (int k = 0; k < 24; k++) {
       int j = (int)i + (k - 8) * step;
+      if (j >= (int)size) j = -1;
       unsigned char c = j >= 0 ? p[j] : 0;
       text[k] = (c >= 32 && c < 127) ? c : '.';
     }
