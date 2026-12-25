@@ -1,0 +1,24 @@
+name: build
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      VITASDK: /usr/local/vitasdk
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          git clone https://github.com/vitasdk/vdpm
+          cd vdpm
+          sudo mkdir -p $VITASDK
+          sudo chown $USER $VITASDK
+          export PATH=$VITASDK/bin:$PATH
+          ./bootstrap-vitasdk.sh
+      - run: |
+          export PATH=$VITASDK/bin:$PATH
+          cmake -B build
+          cmake --build build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lbvita
+          path: build/lbvita.suprx
