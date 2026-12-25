@@ -19,11 +19,6 @@ static void lognum(const char *t, unsigned v) {
   if (fd >= 0) { sceIoWrite(fd, b, n); sceIoClose(fd); }
 }
 
-/* Data contoh. Nanti diganti data posisi dari memori game. */
-static const char *riders[21] = {
-  "MAQ","ROS","PED","LOR","BRD","ESA","DOV","ESP","IAN","SMI","HER",
-  "RED","HAY","PIR","AOH","PAR","LAV","EDW","BAR","FAB","DIM"};
-
 /* Font 5x7, per kolom: 0-9 lalu A-Z */
 static const unsigned char font[36][5] = {
  {0x3E,0x51,0x49,0x45,0x3E},{0x00,0x42,0x7F,0x40,0x00},{0x42,0x61,0x51,0x49,0x46},
@@ -72,59 +67,36 @@ static void alloc_bufs(void) {
   }
 }
 
-/* Tekan SELECT saat balapan: cari teks "23/23" dan "Pos. <angka>" di memori game */
-static int hits;
+static int show; /* HUD awalnya tersembunyi, SELECT untuk tampil */
 
-static void scan(const unsigned char *p, unsigned size) {
-  for (unsigned i = 0; i + 64 < size && hits < 40; i++) {
-    int step = 0;
-    for (int st = 1; st <= 4 && !step; st *= 2) { /* ASCII, UTF-16, UTF-32 */
-      if (i + 5 * st >= size) break;
-      unsigned char c0 = p[i], c1 = p[i+st], c2 = p[i+2*st], c3 = p[i+3*st], c4 = p[i+4*st];
-      if (c0 == '2' && c1 == '3' && c2 == '/' && c3 == '2' && c4 == '3') step = st;
-      if (c0 == 'P' && c1 == 'o' && c2 == 's' && c3 == '.' && c4 == ' ' &&
-          i + 6 * st < size && p[i+5*st] >= '0' && p[i+5*st] <= '9') step = st;
-    }
-    if (!step) continue;
-    char text[25];
-    for (int k = 0; k < 24; k++) {
-      int j = (int)i + (k - 8) * step;
-      if (j >= (int)size) j = -1;
-      unsigned char c = j >= 0 ? p[j] : 0;
-      text[k] = (c >= 32 && c < 127) ? c : '.';
-    }
-    text[24] = 0;
-    lognum(text, (unsigned)(p + i));
-    hits++;
-  }
-}
+/* Objek status pembalap: word pertama = vtable, +0x08 id, +0x28 posisi (mulai 0) */
+#define RIDER_VT 0x825FAC0Cu
+static const unsigned *riders[40];
+static int nriders;
 
-static void scan_all(void) {
-  unsigned a = 0x81000000;
-  hits = 0;
-  lognum("scan_mulai=", 0);
-  while (a < 0x90000000 && hits < 40) {
-    SceKernelMemBlockInfo info;
-    info.size = sizeof(info);
-    if (sceKernelGetMemBlockInfoByAddr((void *)a, &info) >= 0 && info.mappedSize) {
-      unsigned base = (unsigned)info.mappedBase;
-      lognum("blok=", base);
-      lognum("ukuran=", info.mappedSize);
-      scan((const unsigned char *)base, info.mappedSize);
-      if (base + info.mappedSize > a) { a = (base + info.mappedSize + 0xFFF) & ~0xFFFu; continue; }
-    }
-    a += 0x1000;
+static void find_riders(void) {
+  SceKernelMemBlockInfo info;
+  info.size = sizeof(info);
+  nriders = 0;
+  if (sceKernelGetMemBlockInfoByAddr((void *)0x88000000, &info) < 0) return;
+  const unsigned *p = (const unsigned *)info.mappedBase;
+  for (unsigned i = 0; i + 16 < info.mappedSize / 4 && nriders < 40; i++) {
+    if (p[i] != RIDER_VT || p[i + 10] >= 40) continue;
+    riders[nriders++] = p + i;
+    lognum("objek=", (unsigned)(p + i));
+    for (int k = 2; k < 13; k++) lognum(" w=", p[i + k]);
   }
-  /* cadangan: segmen data eboot, bila daftar blok tidak didukung emulator */
-  scan((const unsigned char *)0x82670000, 0x17EF14);
-  lognum("scan_selesai=", hits);
+  lognum("jumlah=", nriders);
 }
 
 static int on_frame(const SceDisplayFrameBuf *f, int sync) {
   static unsigned prev;
   SceCtrlData pad;
   if (sceCtrlPeekBufferPositive(0, &pad, 1) > 0) {
-    if ((pad.buttons & SCE_CTRL_SELECT) && !(prev & SCE_CTRL_SELECT)) scan_all();
+    if ((pad.buttons & SCE_CTRL_SELECT) && !(prev & SCE_CTRL_SELECT)) {
+      show = !show;
+      if (show) find_riders();
+    }
     prev = pad.buttons;
   }
   static int once;
@@ -136,7 +108,7 @@ static int on_frame(const SceDisplayFrameBuf *f, int sync) {
   }
   SceDisplayFrameBuf out;
   unsigned size = (f && f->base) ? f->pitch * f->height * 4 : 0;
-  if (size && size <= BUF_SIZE && bufs[0] && bufs[1]) {
+  if (show && size && size <= BUF_SIZE && bufs[0] && bufs[1]) {
     cur ^= 1;
     sceClibMemcpy(bufs[cur], f->base, size);
     out = *f;
@@ -144,17 +116,22 @@ static int on_frame(const SceDisplayFrameBuf *f, int sync) {
     f = &out;
     rect(f, 24, 28, 76, 24, 0xFFEEEEEE);
     text(f, 27, 33, "MOTOGP", 0xFF3C0DB0);
-    rect(f, 106, 28, 154, 24, 0xFFEEEEEE);
-    text(f, 111, 33, "7 LAPS TO GO", 0xFF111111);
-    for (int i = 0; i < 21; i++) {
-      int y = 60 + i * 21, n = i + 1;
-      char num[3] = {0, 0, 0};
-      if (n < 10) num[0] = '0' + n;
-      else { num[0] = '0' + n / 10; num[1] = '0' + n % 10; }
-      rect(f, 24, y, 32, 19, 0xFF666666);                    /* warna ABGR */
-      rect(f, 59, y, 70, 19, i == 0 ? 0xFFEEEEEE : 0xFF2A2A2A);
-      text(f, n < 10 ? 35 : 29, y + 3, num, 0xFFFFFFFF);
-      text(f, 67, y + 3, riders[i], i == 0 ? 0xFF111111 : 0xFFFFFFFF);
+    int row = 0;
+    for (int pos = 0; pos < 40 && row < 22; pos++) {
+      for (int r = 0; r < nriders; r++) {
+        const unsigned *o = riders[r];
+        if (o[0] != RIDER_VT || o[10] != (unsigned)pos) continue;
+        int y = 60 + row * 21, n = pos + 1, id = o[2] % 100;
+        char num[3] = {0, 0, 0}, name[4] = {'R', '0' + id / 10, '0' + id % 10, 0};
+        if (n < 10) num[0] = '0' + n;
+        else { num[0] = '0' + n / 10; num[1] = '0' + n % 10; }
+        rect(f, 24, y, 32, 19, 0xFF666666);
+        rect(f, 59, y, 70, 19, pos == 0 ? 0xFFEEEEEE : 0xFF2A2A2A);
+        text(f, n < 10 ? 35 : 29, y + 3, num, 0xFFFFFFFF);
+        text(f, 67, y + 3, name, pos == 0 ? 0xFF111111 : 0xFFFFFFFF);
+        row++;
+        break;
+      }
     }
   }
   return TAI_CONTINUE(int, hook_ref, f, sync);
