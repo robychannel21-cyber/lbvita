@@ -46,7 +46,7 @@ static void text(const SceDisplayFrameBuf *f, int x, int y, const char *s, unsig
 }
 
 static int on_frame(const SceDisplayFrameBuf *f, int sync) {
-  if (0) {
+  if (f && f->base) {
     rect(f, 24, 28, 76, 24, 0xFFEEEEEE);
     text(f, 27, 33, "MOTOGP", 0xFF3C0DB0);
     rect(f, 106, 28, 154, 24, 0xFFEEEEEE);
@@ -67,7 +67,7 @@ static int on_frame(const SceDisplayFrameBuf *f, int sync) {
 
 void _start() __attribute__((weak, alias("module_start")));
 int module_start(SceSize argc, const void *args) {
-  hook_id = taiHookFunctionImport(&hook_ref, TAI_MAIN_MODULE, TAI_ANY_LIBRARY,
+  hook_id = taiHookFunctionImport(&hook_ref, "Launcher_PSVITA_WithSymbol", TAI_ANY_LIBRARY,
                                   0x7A410B64 /* sceDisplaySetFrameBuf */, on_frame);
   return SCE_KERNEL_START_SUCCESS;
 }
