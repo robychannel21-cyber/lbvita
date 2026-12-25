@@ -1,6 +1,8 @@
 #include <psp2/display.h>
 #include <psp2/kernel/modulemgr.h>
 #include <psp2/io/fcntl.h>
+#include <psp2/kernel/clib.h>
+#include <psp2/kernel/sysmem.h>
 #include <taihen.h>
 
 static SceUID hook_id = -1;
@@ -56,6 +58,19 @@ static void text(const SceDisplayFrameBuf *f, int x, int y, const char *s, unsig
   }
 }
 
+/* Dua buffer milik plugin, dipakai bergantian */
+#define BUF_SIZE 0x240000
+static void *bufs[2];
+static int cur;
+
+static void alloc_bufs(void) {
+  for (int i = 0; i < 2; i++) {
+    SceUID id = sceKernelAllocMemBlock("lbbuf", SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW, BUF_SIZE, NULL);
+    lognum("alloc=", (unsigned)id);
+    if (id >= 0) sceKernelGetMemBlockBase(id, &bufs[i]);
+  }
+}
+
 static int on_frame(const SceDisplayFrameBuf *f, int sync) {
   static int once;
   if (!once && f) {
@@ -64,7 +79,14 @@ static int on_frame(const SceDisplayFrameBuf *f, int sync) {
     lognum("width=", f->width);
     lognum("format=", f->pixelformat);
   }
-  if (f && f->base) {
+  SceDisplayFrameBuf out;
+  unsigned size = (f && f->base) ? f->pitch * f->height * 4 : 0;
+  if (size && size <= BUF_SIZE && bufs[0] && bufs[1]) {
+    cur ^= 1;
+    sceClibMemcpy(bufs[cur], f->base, size);
+    out = *f;
+    out.base = bufs[cur];
+    f = &out;
     rect(f, 24, 28, 76, 24, 0xFFEEEEEE);
     text(f, 27, 33, "MOTOGP", 0xFF3C0DB0);
     rect(f, 106, 28, 154, 24, 0xFFEEEEEE);
@@ -85,6 +107,7 @@ static int on_frame(const SceDisplayFrameBuf *f, int sync) {
 
 void _start() __attribute__((weak, alias("module_start")));
 int module_start(SceSize argc, const void *args) {
+  alloc_bufs();
   hook_id = taiHookFunctionImport(&hook_ref, "Launcher_PSVITA_WithSymbol", TAI_ANY_LIBRARY,
                                   0x7A410B64 /* sceDisplaySetFrameBuf */, on_frame);
   lognum("hook=", (unsigned)hook_id);
