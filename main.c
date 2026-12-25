@@ -3,6 +3,7 @@
 #include <psp2/io/fcntl.h>
 #include <psp2/kernel/clib.h>
 #include <psp2/kernel/sysmem.h>
+#include <psp2/ctrl.h>
 #include <taihen.h>
 
 static SceUID hook_id = -1;
@@ -71,7 +72,57 @@ static void alloc_bufs(void) {
   }
 }
 
+/* Tekan SELECT saat balapan: cari teks "Pos. " dan "/23" di memori game */
+static int hits;
+
+static void scan(const unsigned char *p, unsigned size) {
+  for (unsigned i = 0; i + 64 < size && hits < 40; i++) {
+    int step = 0;
+    for (int st = 1; st <= 2 && !step; st++) { /* 1 = ASCII, 2 = UTF-16 */
+      if (p[i] == 'P' && p[i+st] == 'o' && p[i+2*st] == 's' && p[i+3*st] == '.') step = st;
+      if (p[i] == '/' && p[i+st] == '2' && p[i+2*st] == '3') step = st;
+    }
+    if (!step) continue;
+    char text[25];
+    for (int k = 0; k < 24; k++) {
+      int j = (int)i + (k - 8) * step;
+      unsigned char c = j >= 0 ? p[j] : 0;
+      text[k] = (c >= 32 && c < 127) ? c : '.';
+    }
+    text[24] = 0;
+    lognum(text, (unsigned)(p + i));
+    hits++;
+  }
+}
+
+static void scan_all(void) {
+  unsigned a = 0x81000000;
+  hits = 0;
+  lognum("scan_mulai=", 0);
+  while (a < 0x90000000 && hits < 40) {
+    SceKernelMemBlockInfo info;
+    info.size = sizeof(info);
+    if (sceKernelGetMemBlockInfoByAddr((void *)a, &info) >= 0 && info.mappedSize) {
+      unsigned base = (unsigned)info.mappedBase;
+      lognum("blok=", base);
+      lognum("ukuran=", info.mappedSize);
+      scan((const unsigned char *)base, info.mappedSize);
+      if (base + info.mappedSize > a) { a = (base + info.mappedSize + 0xFFF) & ~0xFFFu; continue; }
+    }
+    a += 0x1000;
+  }
+  /* cadangan: segmen data eboot, bila daftar blok tidak didukung emulator */
+  scan((const unsigned char *)0x82670000, 0x17EF14);
+  lognum("scan_selesai=", hits);
+}
+
 static int on_frame(const SceDisplayFrameBuf *f, int sync) {
+  static unsigned prev;
+  SceCtrlData pad;
+  if (sceCtrlPeekBufferPositive(0, &pad, 1) > 0) {
+    if ((pad.buttons & SCE_CTRL_SELECT) && !(prev & SCE_CTRL_SELECT)) scan_all();
+    prev = pad.buttons;
+  }
   static int once;
   if (!once && f) {
     once = 1;
