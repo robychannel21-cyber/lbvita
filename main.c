@@ -46,7 +46,7 @@ static void text(const SceDisplayFrameBuf *f, int x, int y, const char *s, unsig
 }
 
 static int on_frame(const SceDisplayFrameBuf *f, int sync) {
-  if (f && f->base) {
+  if (0) {
     rect(f, 24, 28, 76, 24, 0xFFEEEEEE);
     text(f, 27, 33, "MOTOGP", 0xFF3C0DB0);
     rect(f, 106, 28, 154, 24, 0xFFEEEEEE);
