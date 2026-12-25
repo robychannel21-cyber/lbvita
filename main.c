@@ -1,9 +1,20 @@
 #include <psp2/display.h>
 #include <psp2/kernel/modulemgr.h>
+#include <psp2/io/fcntl.h>
 #include <taihen.h>
 
 static SceUID hook_id = -1;
 static tai_hook_ref_t hook_ref;
+
+/* Catatan diagnosa ke ux0:data/lbvita.txt */
+static void lognum(const char *t, unsigned v) {
+  char b[32]; int n = 0;
+  while (*t) b[n++] = *t++;
+  for (int s = 28; s >= 0; s -= 4) b[n++] = "0123456789ABCDEF"[(v >> s) & 15];
+  b[n++] = '\n';
+  SceUID fd = sceIoOpen("ux0:data/lbvita.txt", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_APPEND, 0666);
+  if (fd >= 0) { sceIoWrite(fd, b, n); sceIoClose(fd); }
+}
 
 /* Data contoh. Nanti diganti data posisi dari memori game. */
 static const char *riders[21] = {
@@ -46,6 +57,13 @@ static void text(const SceDisplayFrameBuf *f, int x, int y, const char *s, unsig
 }
 
 static int on_frame(const SceDisplayFrameBuf *f, int sync) {
+  static int once;
+  if (!once && f) {
+    once = 1;
+    lognum("base=", (unsigned)f->base);
+    lognum("width=", f->width);
+    lognum("format=", f->pixelformat);
+  }
   if (f && f->base) {
     rect(f, 24, 28, 76, 24, 0xFFEEEEEE);
     text(f, 27, 33, "MOTOGP", 0xFF3C0DB0);
@@ -69,6 +87,7 @@ void _start() __attribute__((weak, alias("module_start")));
 int module_start(SceSize argc, const void *args) {
   hook_id = taiHookFunctionImport(&hook_ref, "Launcher_PSVITA_WithSymbol", TAI_ANY_LIBRARY,
                                   0x7A410B64 /* sceDisplaySetFrameBuf */, on_frame);
+  lognum("hook=", (unsigned)hook_id);
   return SCE_KERNEL_START_SUCCESS;
 }
 int module_stop(SceSize argc, const void *args) {
