@@ -12,7 +12,7 @@ jobs:
           cd /tmp/vdpm
           ./bootstrap-vitasdk.sh
           export PATH=$VITASDK/bin:$PATH
-          vdpm install taihen
+          yes | vdpm install taihen
       - run: |
           export PATH=$VITASDK/bin:$PATH
           cmake -B build
